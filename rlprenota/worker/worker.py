@@ -145,6 +145,12 @@ class MasterDecider(Decider):
     def notify(self, text):
         self.client.notify(self.lease_id, text)
 
+    def alert_admin(self, text):
+        try:
+            self.client.alert(self.lease_id, text)
+        except (LeaseLost, MasterUnavailable):
+            log.warning(text)  # best effort: it is in the worker log anyway
+
 
 def booked_result(slot):
     return {"outcome": "booked", "message": f"Prenotato: {slot.date_str} {slot.time_str}, {slot.sede or slot.azienda}"

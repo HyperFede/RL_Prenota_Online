@@ -51,3 +51,15 @@ def test_logging_filter_redacts_message_and_args(caplog):
     with caplog.at_level(logging.INFO, logger="rl-test"):
         logger.info("login con %s", "RSSMRA80A01F205X")
     assert "RSSMRA80A01F205X" not in caplog.text
+
+
+def test_user_hears_only_booking_failures_they_can_understand():
+    from rlprenota.core.runner import booking_failure_for_user
+    gone = "l'appuntamento non è più presente nella lista dei risultati"
+    assert booking_failure_for_user(gone) == gone
+    unsure = "nessuna conferma ricevuta dal portale entro 90 secondi (controlla sul sito se la prenotazione è avvenuta)"
+    assert booking_failure_for_user(unsure) == unsure          # the user must check the portal
+    for technical in ("errore imprevisto: Message: unknown error: failed to start a thread",
+                      "il pulsante 'Conferma' non è diventato attivo", "il portale ha risposto: Errore 500"):
+        told = booking_failure_for_user(technical)
+        assert "errore imprevisto" not in told and "Conferma" not in told and "500" not in told

@@ -12,6 +12,7 @@ a { color: var(--accent); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; margin: 0 0 1rem; }
 .narrow { max-width: 440px; margin: 2rem auto; }
 .muted { color: var(--muted); font-size: .92em; }
+.error-detail { color: var(--warn); }
 .alert { background: #fdecea; color: #7a1c1c; border-radius: 8px; padding: .75rem 1rem; }
 label { display: block; margin: .5rem 0; }
 input, select, textarea { width: 100%; padding: .55rem .6rem; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }

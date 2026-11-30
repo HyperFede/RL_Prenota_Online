@@ -136,6 +136,13 @@ def create_internal_app(scheduler, router, searches, secret, clock=time.time):
         router.notify_user(row["user_id"], str(data.get("text", ""))[:1000])
         return {"ok": True}
 
+    @app.post("/api/lease/{lease_id}/alert")
+    async def alert(lease_id: str, request: Request):
+        data = await payload(request)
+        search_id = scheduler.lease_row(lease_id, allow_revoked=True)["search_id"]
+        router.alert_admin(f"worker:{search_id}", f"Ricerca {search_id}: {str(data.get('text', ''))[:1000]}")
+        return {"ok": True}
+
     @app.post("/api/lease/{lease_id}/store")
     async def store(lease_id: str, request: Request):
         data = await payload(request)
