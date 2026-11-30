@@ -69,6 +69,9 @@ class MasterClient:
     def notify(self, lease_id, text):
         self._post(f"/api/lease/{lease_id}/notify", {"text": text})
 
+    def alert(self, lease_id, text):
+        self._post(f"/api/lease/{lease_id}/alert", {"text": text})
+
     def store(self, lease_id, op, **fields):
         self._post(f"/api/lease/{lease_id}/store", {"op": op, **fields})
 

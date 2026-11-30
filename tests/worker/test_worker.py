@@ -125,6 +125,22 @@ def test_rejection_is_stored_and_next_slot_proposed(stack, browsers):
     assert stack["searches"].get(stack["owner"], search_id).status == "active"
 
 
+
+def test_technical_booking_failure_details_go_to_the_admin_only(stack, browsers):
+    create(stack)
+    stack["fake"].answers = ["a", None]
+    failing = mock.patch.object(portal, "book_slot", return_value=("failed", "il pulsante 'Conferma' non è diventato attivo"))
+    with mock_portal(stack["page"]), failing, mock.patch("rlprenota.worker.worker.MasterDecider.propose", autospec=True,
+                                                         side_effect=_short_wait_propose()):
+        worker(stack, browsers).run_once()
+    edits = [b["text"] for m, b in stack["fake"].requests if m == "editMessageText" and b.get("chat_id") == 5555]
+    told = [t for t in edits if "non riuscita" in t]
+    assert told and not any("Conferma" in t for t in told)              # the user hears a plain sentence
+    admin_texts = [b["text"] for b in stack["fake"].sent_to(9000)]
+    assert any("il pulsante 'Conferma' non è diventato attivo" in t for t in admin_texts)
+    assert not any("Conferma" in b["text"] for b in stack["fake"].sent_to(5555))
+
+
 def _short_wait_propose():
     """MasterDecider.propose with a 3-second answer window instead of minutes."""
     from rlprenota.worker.worker import MasterDecider

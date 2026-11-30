@@ -4,9 +4,10 @@
   expired lease (crashed worker) is simply requeued.
 - Each search asks for its refresh interval (min 60 s); when the workers can't keep up, every interval
   stretches fairly to `active searches x average cycle / workers`.
-- Errors: transient -> exponential backoff (never paused; one admin alert after 10 in a row); login
-  rejected -> pause and tell the user; portal changed on 3+ searches within 30 min -> global pause + admin
-  alert; throttled -> global pause for 10 minutes + admin alert.
+- Errors: only a login rejected (the user's data) reaches the user: pause and tell them. Every other error
+  is ours or the portal's and stays with the admin (last_error on the admin page, Telegram alerts):
+  transient -> exponential backoff (never paused; one admin alert after 10 in a row); portal changed on 3+
+  searches within 30 min -> global pause + admin alert; throttled -> global pause for 10 minutes + admin alert.
 - Editing or pausing a search revokes its lease: the worker drops the run at its next call, and the
   result no longer touches the search (except a booking, which the owner accepted).
 - permit() spaces portal searches across all workers (politeness / anti-ban).
@@ -137,7 +138,8 @@ class Scheduler:
         """outcome: "continue" | "booked" | "error" (with error_kind from rlprenota.core.errors.ErrorKind)."""
         lease = self.lease_row(lease_id, allow_revoked=True)
         search_id, user_id, now = lease["search_id"], lease["user_id"], self.clock()
-        row = self.db.query_one("SELECT settings_json, consecutive_failures FROM searches WHERE id = ?", (search_id,))
+        row = self.db.query_one("""SELECT s.settings_json, s.consecutive_failures, u.display_name AS owner
+                                   FROM searches s JOIN users u ON u.id = s.user_id WHERE s.id = ?""", (search_id,))
         if row is None:  # deleted by the user meanwhile
             return
         settings = SearchSettings.from_json(row["settings_json"])
@@ -153,18 +155,22 @@ class Scheduler:
 
             if outcome == "continue" or (outcome == "booked" and settings.continua_dopo_prenotazione):
                 interval = self._effective_interval(conn, settings.refresh_seconds, duration)
-                conn.execute("""UPDATE searches SET status = 'active', consecutive_failures = 0, last_run_at = ?,
+                conn.execute("""UPDATE searches SET status = 'active', consecutive_failures = 0, last_error = '', last_run_at = ?,
                                 last_result = ?, next_run_at = ?, effective_interval = ? WHERE id = ?""",
                              (now, (message or "Nessuna nuova disponibilità migliore")[:300], now + interval, interval, search_id))
             elif outcome == "booked":
                 pass  # finished below, outside this transaction
             elif error_kind == "login_rejected":
-                conn.execute("UPDATE searches SET status = 'error', last_run_at = ?, last_result = ? WHERE id = ?",
-                             (now, message[:300], search_id))
+                conn.execute("UPDATE searches SET status = 'error', last_run_at = ?, last_result = ?, last_error = ? WHERE id = ?",
+                             (now, message[:300], f"{error_kind}: {message}"[:500], search_id))
                 notify = f"⚠️ La ricerca «{settings.label}» è in pausa: {message}\nCorreggi i dati dalla pagina web e riprendila."
+                # A copy for the admin, to spot a portal message wrongly taken for a problem with the user's data
+                admin = (f"rejected:{search_id}", f"ℹ️ Ricerca «{settings.label}» di {row['owner']} in pausa per dati "
+                                                  f"rifiutati dal portale: {message[:300]}")
             elif error_kind == "throttled":
-                conn.execute("UPDATE searches SET last_run_at = ?, last_result = ?, next_run_at = ? WHERE id = ?",
-                             (now, "Portale sovraccarico: nuovo tentativo più tardi", now + THROTTLE_PAUSE_SECONDS, search_id))
+                # Not the user's problem: their page keeps its last result, the detail is on the admin page
+                conn.execute("UPDATE searches SET last_run_at = ?, last_error = ?, next_run_at = ? WHERE id = ?",
+                             (now, f"{error_kind}: {message}"[:500], now + THROTTLE_PAUSE_SECONDS, search_id))
                 conn.execute("INSERT INTO settings(key, value) VALUES ('pause_until', ?) "
                              "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (str(now + THROTTLE_PAUSE_SECONDS),))
                 admin = ("throttled", f"⏸ Il portale sta limitando le richieste ({message}). Ricerche sospese per 10 minuti.")
@@ -172,11 +178,12 @@ class Scheduler:
                 # Temporary problems (session ended, portal slow or in maintenance) never stop a search
                 failures = row["consecutive_failures"] + 1
                 wait = min(MAX_BACKOFF_SECONDS, 60 * 2 ** (failures - 1))
-                conn.execute("""UPDATE searches SET consecutive_failures = ?, last_run_at = ?, last_result = ?,
+                # Not the user's problem: their page keeps its last result, the detail is on the admin page
+                conn.execute("""UPDATE searches SET consecutive_failures = ?, last_run_at = ?, last_error = ?,
                                 next_run_at = ? WHERE id = ?""",
-                             (failures, now, "Problema temporaneo del portale, nuovo tentativo a breve", now + wait, search_id))
+                             (failures, now, f"{error_kind}: {message}"[:500], now + wait, search_id))
                 if failures == ADMIN_ALERT_FAILURES:
-                    admin = (f"failing:{search_id}", f"⚠️ La ricerca «{settings.label}» non riesce da {failures} tentativi "
+                    admin = (f"failing:{search_id}", f"⚠️ La ricerca «{settings.label}» di {row['owner']} non riesce da {failures} tentativi "
                                                      f"({error_kind}): {message[:200]}. Continua comunque a riprovare.")
             self.db.audit(f"run_{outcome}", user_id, json.dumps({"search": search_id, "kind": error_kind,
                                                                   "duration": round(duration, 1)}), conn=conn)

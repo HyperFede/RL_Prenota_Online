@@ -129,7 +129,30 @@ def test_login_rejected_pauses_and_tells_the_user(scheduler, repo, user, alerts)
     lease = scheduler.lease("w1")
     scheduler.complete(lease.lease_id, outcome="error", error_kind="login_rejected", message="Ricetta scaduta", duration=5)
     assert repo.get(user, search_id).status == "error"
-    assert "Ricetta scaduta" in alerts.user[-1][1] and not alerts.admin
+    assert len(alerts.user) == 1 and "Ricetta scaduta" in alerts.user[-1][1]
+    assert "Ricetta scaduta" in alerts.admin[-1][1] and "Mario" in alerts.admin[-1][1]   # a copy, to spot misclassifications
+
+
+@pytest.mark.parametrize("kind", ["transient", "internal", "portal_changed", "throttled"])
+def test_errors_that_are_not_the_users_stay_with_the_admin(scheduler, repo, user, alerts, db, clock, kind):
+    """The user's page keeps its last real result; the technical detail is on the admin page only."""
+    search_id = repo.create(user, settings(), SECRETS)
+    lease = scheduler.lease("w1")
+    scheduler.complete(lease.lease_id, outcome="continue", duration=5, message="Nessuna nuova disponibilità migliore")
+    clock.advance(3600)
+    lease = scheduler.lease("w1")
+    scheduler.complete(lease.lease_id, outcome="error", error_kind=kind, message="chromedriver: failed to start a thread",
+                       selector="select#provincia", step="ricerca", duration=5)
+    view = repo.get(user, search_id)
+    assert view.status == "active" and view.last_result == "Nessuna nuova disponibilità migliore"
+    assert not alerts.user
+    row = db.query_one("SELECT last_error FROM searches WHERE id = ?", (search_id,))
+    assert row["last_error"] == f"{kind}: chromedriver: failed to start a thread"
+    clock.advance(3600)
+    lease = scheduler.lease("w1")
+    if lease is not None:   # a success clears the detail
+        scheduler.complete(lease.lease_id, outcome="continue", duration=5)
+        assert db.query_one("SELECT last_error FROM searches WHERE id = ?", (search_id,))["last_error"] == ""
 
 
 def test_portal_change_needs_three_searches_to_pause_everything(scheduler, repo, user, auth, clock, alerts):

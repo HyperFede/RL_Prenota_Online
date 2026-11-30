@@ -42,6 +42,10 @@ class Decider:
     def notify(self, text):
         """Free-form message to the user."""
 
+    def alert_admin(self, text):
+        """A technical problem the user cannot fix: for whoever runs the service, never for the user."""
+        log.warning(text)
+
     def idle(self, session, seconds):
         """Wait between cycles, still recording late answers when possible."""
         time.sleep(seconds)

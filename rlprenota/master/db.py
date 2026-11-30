@@ -4,7 +4,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS searches (
     updated_at REAL NOT NULL,
     next_run_at REAL NOT NULL DEFAULT 0,
     last_run_at REAL,
-    last_result TEXT NOT NULL DEFAULT '',
+    last_result TEXT NOT NULL DEFAULT '',  -- shown to the owner: never a problem they cannot fix
+    last_error TEXT NOT NULL DEFAULT '',   -- technical detail of the last failed run, for the admin only
     consecutive_failures INTEGER NOT NULL DEFAULT 0,
     current_appointment TEXT NOT NULL DEFAULT '',
     effective_interval REAL,
@@ -131,6 +132,8 @@ class Database:
         columns = {r["name"] for r in conn.execute("PRAGMA table_info(searches)")}
         if "ended_at" not in columns:  # version 1 -> 2
             conn.execute("ALTER TABLE searches ADD COLUMN ended_at REAL")
+        if "last_error" not in columns:  # 3 -> 4
+            conn.execute("ALTER TABLE searches ADD COLUMN last_error TEXT NOT NULL DEFAULT ''")
         if "revoked" not in {r["name"] for r in conn.execute("PRAGMA table_info(leases)")}:  # 2 -> 3
             conn.execute("ALTER TABLE leases ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0")
 

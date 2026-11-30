@@ -124,6 +124,18 @@ class SearchSession:
         return POSTPONE_RESULT_PAGES if self.postponing else portal.MAX_RESULT_PAGES
 
 
+# Booking failures the user can understand or must act on, passed on as they are (see portal.book_slot)
+USER_BOOKING_FAILURES = ("l'appuntamento non è più presente", "il riepilogo mostra una data diversa", "nessuna conferma ricevuta")
+
+
+def booking_failure_for_user(details):
+    """What the user is told about a failed booking: the technical causes (an unexpected error, a page that
+    did not behave) become a plain sentence; the details go to the admin."""
+    if details.startswith(USER_BOOKING_FAILURES):
+        return details
+    return "il portale non ha completato la prenotazione, probabilmente l'appuntamento non è più disponibile"
+
+
 def one_month_after(when):
     """Same day of the next month (the last day of it when that day doesn't exist, e.g. 31/01 -> 28/02)."""
     year, month = (when.year + 1, 1) if when.month == 12 else (when.year, when.month + 1)
@@ -214,7 +226,10 @@ def process_results(session, province):
         if outcome == "failed":
             store.set_status(slot.slot_id, EXPIRED)
             log.info(f"\nPrenotazione NON riuscita: {details}. Riprendo la ricerca...")
-            decider.update(session, slot.slot_id, f"⚠️ Prenotazione non riuscita: {details}\nLa ricerca continua.")
+            told = booking_failure_for_user(details)
+            if told != details:
+                decider.alert_admin(f"Prenotazione non riuscita ({slot.when}): {details}")
+            decider.update(session, slot.slot_id, f"⚠️ Prenotazione non riuscita: {told}\nLa ricerca continua.")
             if portal_error is not None:
                 raise portal_error
             return "RESET"

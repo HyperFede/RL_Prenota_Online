@@ -83,7 +83,7 @@
     {% for s in searches %}
     <tr><td>{{ s.label }}</td><td>{{ s.owner }}</td>
         <td>{{ status_labels.get(s.status, s.status) }}{% if s.consecutive_failures %} ({{ s.consecutive_failures }} errori){% endif %}</td>
-        <td>{{ s.last_run_at | when }}</td><td class="muted">{{ s.last_result }}</td>
+        <td>{{ s.last_run_at | when }}</td><td class="muted">{{ s.last_result }}{% if s.last_error %}<br><span class="error-detail">Ultimo errore (solo admin): {{ s.last_error }}</span>{% endif %}</td>
         <td>{% if s.status in ("active", "waiting") %}
           <form method="post" action="{{ base }}/searches/{{ s.id }}/pause">{{ csrf_field() }}<button class="link">pausa</button></form>
         {% elif s.status in ("paused", "error") %}
